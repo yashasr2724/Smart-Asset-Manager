@@ -1,5 +1,13 @@
 import { useState, useEffect } from "react";
-import { storage, type Section, type Subject, type Faculty, type TimeSlot, type Room, type TimetableEntry } from "@/lib/storage";
+import {
+  storage,
+  type Section,
+  type Subject,
+  type Faculty,
+  type TimeSlot,
+  type Room,
+  type TimetableEntry,
+} from "@/lib/storage";
 import { generateTimetable } from "@/lib/timetable-generator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
 import { CalendarDays, AlertCircle, RefreshCw } from "lucide-react";
 
 const SEMESTERS = ["1", "2", "3", "4", "5", "6", "7", "8"];
@@ -28,6 +37,12 @@ function formatTime(t: string): string {
   const period = h >= 12 ? "PM" : "AM";
   const hour = h % 12 || 12;
   return `${hour}:${String(m || 0).padStart(2, "0")} ${period}`;
+}
+
+function typeLabel(subj: Subject): { label: string; color: string } {
+  if (subj.subjectType === "Class") return { label: "Theory", color: "secondary" };
+  if (subj.labType === "Core Lab") return { label: "Core", color: "default" };
+  return { label: "IPCC", color: "destructive" };
 }
 
 export function Generate() {
@@ -50,7 +65,9 @@ export function Generate() {
     setSubjects(storage.getSubjects());
     setFaculty(storage.getFaculty());
     setRooms(storage.getRooms());
-    const slots = storage.getTimeSlots().sort((a, b) => parseTime(a.startTime) - parseTime(b.startTime));
+    const slots = storage
+      .getTimeSlots()
+      .sort((a, b) => parseTime(a.startTime) - parseTime(b.startTime));
     setAllSlots(slots);
     setGeneratedTimetables(storage.getTimetables());
   }, []);
@@ -76,12 +93,11 @@ export function Generate() {
       return;
     }
     if (semesterSubjects.length === 0) {
-      setError("No subjects for this semester. Add subjects first.");
+      setError("No subjects for this semester.");
       return;
     }
 
     setGenerating(true);
-
     const days = workingDays === "Mon-Fri" ? DAYS_MON_FRI : DAYS_MON_SAT;
     const selectedSections = sections.filter((s) => selectedSectionIds.includes(s.id));
 
@@ -94,25 +110,31 @@ export function Generate() {
       }));
 
     if (subjectConfigs.length === 0) {
-      setError("Please set at least one class per week for at least one subject.");
+      setError("Set at least 1 session per week for at least one subject.");
       setGenerating(false);
       return;
     }
 
     try {
       const results = generateTimetable(
-        { sections: selectedSections, subjectConfigs, workingDays: days, allRooms: rooms, allFaculty: faculty },
+        {
+          sections: selectedSections,
+          subjectConfigs,
+          workingDays: days,
+          allRooms: rooms,
+          allFaculty: faculty,
+        },
         allSlots
       );
 
-      const existingTimetables = storage.getTimetables().filter(
-        (t) => !selectedSectionIds.includes(t.sectionId)
-      );
+      const existingTimetables = storage
+        .getTimetables()
+        .filter((t) => !selectedSectionIds.includes(t.sectionId));
       const merged = [...existingTimetables, ...results];
       storage.saveTimetables(merged);
       setGeneratedTimetables(merged);
     } catch {
-      setError("Timetable generation failed. Please check your configuration.");
+      setError("Timetable generation failed. Check your configuration.");
     } finally {
       setGenerating(false);
     }
@@ -129,181 +151,203 @@ export function Generate() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-foreground">Generate Timetable</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Configure and generate conflict-free timetables
+          Labs occupy 2 consecutive slots with 2 faculty. Core labs → lab rooms, IPCC labs → classrooms.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* LEFT PANEL */}
-        <div className="lg:col-span-1 space-y-5">
-          <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-foreground mb-4">Configuration</h2>
+        {/* ─── LEFT PANEL ─── */}
+        <div className="lg:col-span-1 space-y-0">
+          <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
+            <div className="px-5 py-4 border-b border-border">
+              <h2 className="text-sm font-semibold text-foreground">Configuration</h2>
+            </div>
 
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Semester</Label>
-                <Select value={selectedSemester} onValueChange={(v) => {
-                  setSelectedSemester(v);
-                  setSelectedSectionIds([]);
-                  setSubjectCounts({});
-                }}>
+            <div className="px-5 py-4 space-y-5 border-b border-border">
+              {/* Semester */}
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Semester</Label>
+                <Select
+                  value={selectedSemester}
+                  onValueChange={(v) => {
+                    setSelectedSemester(v);
+                    setSelectedSectionIds([]);
+                    setSubjectCounts({});
+                  }}
+                >
                   <SelectTrigger data-testid="select-gen-semester">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {SEMESTERS.map((s) => (
-                      <SelectItem key={s} value={s}>Semester {s}</SelectItem>
+                      <SelectItem key={s} value={s}>{s}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <Label>Working Days</Label>
-                <div className="flex gap-2">
-                  {(["Mon-Fri", "Mon-Sat"] as const).map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setWorkingDays(opt)}
-                      className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-all ${
-                        workingDays === opt
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border text-muted-foreground hover:border-primary/50"
-                      }`}
-                      data-testid={`button-days-${opt.toLowerCase()}`}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Select Sections</Label>
+              {/* Sections toggle pills */}
+              <div className="space-y-1.5">
                 {semesterSections.length === 0 ? (
                   <p className="text-xs text-muted-foreground p-2 bg-muted rounded-lg">
-                    No sections for Semester {selectedSemester}. Add sections first.
+                    No sections for Semester {selectedSemester}.
                   </p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
                     {semesterSections.map((sec) => (
-                      <label
+                      <button
                         key={sec.id}
-                        className="flex items-center gap-3 p-2 rounded-lg border border-border hover:bg-muted/30 cursor-pointer transition-colors"
-                        data-testid={`checkbox-section-${sec.id}`}
+                        type="button"
+                        onClick={() => toggleSection(sec.id)}
+                        className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-all ${
+                          selectedSectionIds.includes(sec.id)
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-border text-foreground hover:border-primary/50"
+                        }`}
+                        data-testid={`pill-section-${sec.id}`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={selectedSectionIds.includes(sec.id)}
-                          onChange={() => toggleSection(sec.id)}
-                          className="w-4 h-4 accent-primary"
-                        />
-                        <span className="text-sm text-foreground">
-                          Section {sec.section} — Sem {sec.semester}
-                        </span>
-                      </label>
+                        Section {sec.section}
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
-            </div>
-          </div>
 
-          {semesterSubjects.length > 0 && (
-            <div className="bg-card border border-card-border rounded-xl p-5 shadow-sm">
-              <h2 className="text-sm font-semibold text-foreground mb-4">
-                Classes per Week
-              </h2>
-              <div className="space-y-3">
-                {semesterSubjects.map((subj) => {
-                  const assignedFac = faculty.filter((f) => subj.facultyIds.includes(f.id));
-                  return (
-                    <div key={subj.id} className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-medium text-foreground">{subj.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {subj.subjectType}{subj.labType ? ` — ${subj.labType}` : ""}
-                            {subj.subjectType === "Lab" ? " (2 slots)" : " (1 slot)"}
-                          </p>
-                          {assignedFac.length > 0 && (
-                            <p className="text-xs text-muted-foreground">
-                              {assignedFac.map((f) => f.name).join(", ")}
+              {/* Working Days */}
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Working Days</Label>
+                <Select
+                  value={workingDays}
+                  onValueChange={(v) => setWorkingDays(v as typeof workingDays)}
+                >
+                  <SelectTrigger data-testid="select-days">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Mon-Fri">5 Days (Mon–Fri)</SelectItem>
+                    <SelectItem value="Mon-Sat">6 Days (Mon–Sat)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Sessions per week */}
+            {semesterSubjects.length > 0 && (
+              <div className="px-5 py-4">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                  Sessions Per Week (per section)
+                </p>
+                <div className="space-y-3">
+                  {semesterSubjects.map((subj) => {
+                    const assignedFac = faculty.filter((f) =>
+                      subj.facultyIds.includes(f.id)
+                    );
+                    const { label, color } = typeLabel(subj);
+                    return (
+                      <div
+                        key={subj.id}
+                        className="flex items-start justify-between gap-3"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-foreground">
+                              {subj.code}
+                            </span>
+                            <Badge
+                              variant={color as "default" | "secondary" | "destructive" | "outline"}
+                              className="text-[10px] px-1.5 py-0 h-4"
+                            >
+                              {label}
+                            </Badge>
+                          </div>
+                          {assignedFac.length > 0 ? (
+                            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                              {assignedFac.map((f) => f.name).join(" / ")}
                             </p>
-                          )}
-                          {assignedFac.length === 0 && (
-                            <p className="text-xs text-orange-500">No faculty assigned</p>
+                          ) : (
+                            <p className="text-[11px] text-orange-500 mt-0.5">No faculty</p>
                           )}
                         </div>
                         <Input
                           type="number"
                           min={0}
                           max={6}
-                          className="w-14 h-7 text-xs text-center"
-                          value={subjectCounts[subj.id] ?? ""}
+                          className="w-12 h-7 text-xs text-center px-1 flex-shrink-0"
+                          value={subjectCounts[subj.id] !== undefined ? subjectCounts[subj.id] : ""}
                           placeholder="0"
                           onChange={(e) =>
                             setSubjectCounts((prev) => ({
                               ...prev,
-                              [subj.id]: Math.max(0, Math.min(6, parseInt(e.target.value) || 0)),
+                              [subj.id]: Math.max(
+                                0,
+                                Math.min(6, parseInt(e.target.value) || 0)
+                              ),
                             }))
                           }
-                          data-testid={`input-classes-${subj.id}`}
+                          data-testid={`input-sessions-${subj.id}`}
                         />
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="flex items-start gap-2 p-3 bg-destructive/10 border border-destructive/30 rounded-lg">
-              <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive">{error}</p>
-            </div>
-          )}
-
-          <Button
-            className="w-full gap-2"
-            onClick={handleGenerate}
-            disabled={generating}
-            data-testid="button-generate"
-          >
-            {generating ? (
-              <RefreshCw className="w-4 h-4 animate-spin" />
-            ) : (
-              <CalendarDays className="w-4 h-4" />
             )}
-            Generate Timetable
-          </Button>
+
+            {error && (
+              <div className="mx-5 mb-4 flex items-start gap-2 p-3 bg-destructive/10 border border-destructive/30 rounded-lg">
+                <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-destructive">{error}</p>
+              </div>
+            )}
+
+            <div className="px-5 pb-5">
+              <Button
+                className="w-full gap-2"
+                onClick={handleGenerate}
+                disabled={generating}
+                data-testid="button-generate"
+              >
+                {generating ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CalendarDays className="w-4 h-4" />
+                )}
+                Generate for {selectedSectionIds.length} Section
+                {selectedSectionIds.length !== 1 ? "s" : ""}
+              </Button>
+            </div>
+          </div>
         </div>
 
-        {/* RIGHT PANEL */}
+        {/* ─── RIGHT PANEL ─── */}
         <div className="lg:col-span-2 space-y-6">
-          {selectedTimetables.length === 0 ? (
-            <div className="bg-card border border-card-border rounded-xl p-12 text-center shadow-sm min-h-64 flex flex-col items-center justify-center">
-              <CalendarDays className="w-10 h-10 text-muted-foreground/40 mb-3" />
-              <p className="text-muted-foreground font-medium">
-                No timetable generated yet
-              </p>
-              <p className="text-sm text-muted-foreground/70 mt-1">
-                Configure options and click Generate
-              </p>
+          <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
+            <div className="px-5 py-3 border-b border-border">
+              <h2 className="text-sm font-semibold text-foreground">Generated Timetables</h2>
             </div>
-          ) : (
-            selectedTimetables.map((timetable) => (
-              <TimetableView
-                key={timetable.sectionId}
-                timetable={timetable}
-                classSlots={classSlots}
-                allSlots={allSlots}
-                days={days}
-              />
-            ))
-          )}
+
+            {selectedTimetables.length === 0 ? (
+              <div className="p-16 text-center flex flex-col items-center gap-3">
+                <CalendarDays className="w-12 h-12 text-muted-foreground/20" />
+                <p className="text-muted-foreground font-medium">No timetable generated yet</p>
+                <p className="text-sm text-muted-foreground/70">
+                  Select a semester and click Generate.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {selectedTimetables.map((timetable) => (
+                  <TimetableView
+                    key={timetable.sectionId}
+                    timetable={timetable}
+                    classSlots={classSlots}
+                    allSlots={allSlots}
+                    days={days}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -321,16 +365,15 @@ function TimetableView({
   allSlots: TimeSlot[];
   days: string[];
 }) {
-  const breakSlots = allSlots.filter((s) => s.slotType === "Break");
-
   const allDisplaySlots = [...allSlots].sort(
     (a, b) => parseTime(a.startTime) - parseTime(b.startTime)
   );
+  const breakSlots = allSlots.filter((s) => s.slotType === "Break");
 
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
-      <div className="px-5 py-3 border-b border-border bg-muted/30">
-        <h3 className="font-semibold text-foreground text-sm">
+    <div>
+      <div className="px-5 py-3 bg-muted/20 border-b border-border">
+        <h3 className="font-semibold text-sm text-foreground">
           Semester {timetable.semester} — Section {timetable.section}
         </h3>
         <p className="text-xs text-muted-foreground mt-0.5">
@@ -338,21 +381,26 @@ function TimetableView({
         </p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs" data-testid={`timetable-${timetable.sectionId}`}>
+        <table
+          className="w-full text-xs border-collapse"
+          data-testid={`timetable-${timetable.sectionId}`}
+        >
           <thead>
-            <tr className="bg-muted/50">
-              <th className="px-3 py-2.5 text-left font-semibold text-muted-foreground border-b border-border sticky left-0 bg-muted/50 min-w-[80px]">
+            <tr className="bg-muted/40">
+              <th className="px-3 py-2.5 text-left font-semibold text-muted-foreground border-b border-border sticky left-0 bg-muted/40 min-w-[70px] z-10">
                 Day
               </th>
               {allDisplaySlots.map((slot) => (
                 <th
                   key={slot.id}
                   className={`px-2 py-2.5 font-semibold text-muted-foreground border-b border-border text-center min-w-[90px] ${
-                    slot.slotType === "Break" ? "bg-orange-50/50 dark:bg-orange-900/10" : ""
+                    slot.slotType === "Break"
+                      ? "bg-orange-50/70 dark:bg-orange-900/10"
+                      : ""
                   }`}
                 >
-                  <div>{formatTime(slot.startTime)}</div>
-                  <div className="font-normal text-muted-foreground/60">
+                  <div className="text-xs">{formatTime(slot.startTime)}</div>
+                  <div className="font-normal text-muted-foreground/60 text-[10px]">
                     {slot.slotType === "Break" ? "Break" : formatTime(slot.endTime)}
                   </div>
                 </th>
@@ -361,8 +409,11 @@ function TimetableView({
           </thead>
           <tbody>
             {days.map((day, dayIdx) => (
-              <tr key={day} className={dayIdx % 2 === 0 ? "" : "bg-muted/20"}>
-                <td className="px-3 py-2 font-semibold text-foreground border-r border-border sticky left-0 bg-card">
+              <tr
+                key={day}
+                className={dayIdx % 2 === 0 ? "bg-background" : "bg-muted/10"}
+              >
+                <td className="px-3 py-2 font-semibold text-xs text-foreground border-r border-border sticky left-0 bg-inherit z-10">
                   {day.slice(0, 3)}
                 </td>
                 {allDisplaySlots.map((slot) => {
@@ -372,7 +423,9 @@ function TimetableView({
                         key={slot.id}
                         className="px-2 py-2 text-center border-r border-border last:border-r-0 bg-orange-50/50 dark:bg-orange-900/10"
                       >
-                        <span className="text-orange-400 dark:text-orange-500 text-xs font-medium">Break</span>
+                        <span className="text-orange-400 dark:text-orange-500 font-medium">
+                          —
+                        </span>
                       </td>
                     );
                   }
@@ -387,9 +440,7 @@ function TimetableView({
                     );
                   }
 
-                  if (cell.labSpan) {
-                    return null;
-                  }
+                  if (cell.labSpan) return null;
 
                   const isLab = cell.isLab;
                   const slotIdx = allDisplaySlots.findIndex((s) => s.id === slot.id);
@@ -404,23 +455,33 @@ function TimetableView({
                       className={`px-2 py-1.5 border-r border-border last:border-r-0 align-top ${
                         isLab
                           ? "bg-blue-50 dark:bg-blue-950/20"
-                          : "bg-emerald-50/50 dark:bg-emerald-950/10"
+                          : "bg-emerald-50/60 dark:bg-emerald-950/10"
                       }`}
                       data-testid={`cell-${timetable.sectionId}-${day}-${slot.id}`}
                     >
                       <div className="space-y-0.5">
-                        <p className={`font-semibold leading-tight ${isLab ? "text-blue-700 dark:text-blue-400" : "text-emerald-700 dark:text-emerald-400"}`}>
+                        <p
+                          className={`font-bold leading-tight ${
+                            isLab
+                              ? "text-blue-700 dark:text-blue-400"
+                              : "text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
                           {cell.subjectCode}
                         </p>
-                        <p className="text-foreground/80 leading-tight" title={cell.subjectName}>
+                        <p className="text-foreground/80 leading-tight text-[11px]">
                           {cell.subjectName.length > 16
                             ? cell.subjectName.slice(0, 14) + "…"
                             : cell.subjectName}
                         </p>
-                        <p className="text-muted-foreground leading-tight">{cell.facultyName}</p>
-                        <p className="text-muted-foreground/70 leading-tight">{cell.roomName}</p>
+                        <p className="text-muted-foreground leading-tight text-[10px]">
+                          {cell.facultyName}
+                        </p>
+                        <p className="text-muted-foreground/70 leading-tight text-[10px]">
+                          {cell.roomName}
+                        </p>
                         {isLab && (
-                          <span className="inline-block text-xs px-1 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded">
+                          <span className="inline-block text-[9px] px-1 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded">
                             Lab
                           </span>
                         )}

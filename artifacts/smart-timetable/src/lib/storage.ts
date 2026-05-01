@@ -9,6 +9,7 @@ export interface Section {
   semester: string;
   section: string;
   roomId: string;
+  labRoomId?: string;
 }
 
 export interface Subject {

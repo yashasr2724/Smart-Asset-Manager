@@ -95,7 +95,10 @@ export function generateTimetable(
 
       let roomToUse: Room | undefined;
       if (isLab && isCoreLabRoom) {
-        roomToUse = allRooms.find((r) => r.type === "Lab");
+        const labRoomId = section.labRoomId;
+        roomToUse = labRoomId
+          ? allRooms.find((r) => r.id === labRoomId)
+          : allRooms.find((r) => r.type === "Lab");
       } else if (isLab && subject.labType === "IPCC Lab") {
         roomToUse = sectionRoom.type === "Classroom" ? sectionRoom : allRooms.find((r) => r.type === "Classroom");
       } else {

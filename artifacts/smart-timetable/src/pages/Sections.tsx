@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { storage, generateId, type Section, type Room } from "@/lib/storage";
-import { Trash2, Plus, Users } from "lucide-react";
+import { Trash2, Plus, Users, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -35,7 +35,10 @@ export function Sections() {
   const [sections, setSections] = useState<Section[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [labDialogOpen, setLabDialogOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [labSection, setLabSection] = useState<Section | null>(null);
+  const [labRoomId, setLabRoomId] = useState("");
   const [form, setForm] = useState({ semester: "1", section: "A", roomId: "" });
   const [error, setError] = useState("");
 
@@ -44,18 +47,20 @@ export function Sections() {
     setRooms(storage.getRooms());
   }, []);
 
-  const assignedRoomIds = sections.map((s) => s.roomId);
-  const availableRooms = rooms.filter((r) => !assignedRoomIds.includes(r.id));
+  const classrooms = rooms.filter((r) => r.type === "Classroom");
+  const labRooms = rooms.filter((r) => r.type === "Lab");
+  const assignedClassroomIds = sections.map((s) => s.roomId);
+  const availableClassrooms = classrooms.filter((r) => !assignedClassroomIds.includes(r.id));
 
   const openAdd = () => {
-    setForm({ semester: "1", section: "A", roomId: availableRooms[0]?.id ?? "" });
+    setForm({ semester: "1", section: "A", roomId: availableClassrooms[0]?.id ?? "" });
     setError("");
     setDialogOpen(true);
   };
 
   const handleSave = () => {
     if (!form.roomId) {
-      setError("Please select an available room.");
+      setError("Please select an available classroom.");
       return;
     }
     const duplicate = sections.find(
@@ -85,8 +90,25 @@ export function Sections() {
     setDeleteId(null);
   };
 
-  const getRoomName = (roomId: string) =>
-    rooms.find((r) => r.id === roomId)?.name ?? "Unknown";
+  const openAssignLab = (sec: Section) => {
+    setLabSection(sec);
+    setLabRoomId(sec.labRoomId ?? "");
+    setLabDialogOpen(true);
+  };
+
+  const handleSaveLabRoom = () => {
+    if (!labSection) return;
+    const resolvedId = labRoomId === "none" || labRoomId === "" ? undefined : labRoomId;
+    const updated = sections.map((s) =>
+      s.id === labSection.id ? { ...s, labRoomId: resolvedId } : s
+    );
+    storage.saveSections(updated);
+    setSections(updated);
+    setLabDialogOpen(false);
+  };
+
+  const getRoomName = (roomId: string | undefined) =>
+    roomId ? rooms.find((r) => r.id === roomId)?.name ?? "—" : "—";
 
   return (
     <div>
@@ -94,7 +116,7 @@ export function Sections() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Sections</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Manage semester sections and room assignments
+            Manage semester sections, classroom and lab room assignments
           </p>
         </div>
         <Button onClick={openAdd} className="gap-2" data-testid="button-add-section">
@@ -116,18 +138,14 @@ export function Sections() {
           <table className="w-full text-sm" data-testid="table-sections">
             <thead>
               <tr className="bg-muted/50 border-b border-border">
-                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Semester
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Section
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Assigned Room
-                </th>
-                <th className="text-right px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Actions
-                </th>
+                {["Semester", "Section", "Classroom", "Lab Room", "Actions"].map((h) => (
+                  <th
+                    key={h}
+                    className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider"
+                  >
+                    {h}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -146,16 +164,35 @@ export function Sections() {
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-foreground">{getRoomName(sec.roomId)}</td>
-                  <td className="px-5 py-3.5 text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setDeleteId(sec.id)}
-                      className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                      data-testid={`button-delete-section-${sec.id}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                  <td className="px-5 py-3.5">
+                    {sec.labRoomId ? (
+                      <span className="text-foreground">{getRoomName(sec.labRoomId)}</span>
+                    ) : (
+                      <span className="text-muted-foreground/60 text-xs italic">Not assigned</span>
+                    )}
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openAssignLab(sec)}
+                        className="h-7 px-2.5 text-xs gap-1.5"
+                        data-testid={`button-assign-lab-${sec.id}`}
+                      >
+                        <FlaskConical className="w-3 h-3" />
+                        {sec.labRoomId ? "Change Lab" : "Assign Lab"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDeleteId(sec.id)}
+                        className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                        data-testid={`button-delete-section-${sec.id}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -164,6 +201,7 @@ export function Sections() {
         </div>
       )}
 
+      {/* Add Section Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -181,14 +219,11 @@ export function Sections() {
                 </SelectTrigger>
                 <SelectContent>
                   {SEMESTERS.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      Semester {s}
-                    </SelectItem>
+                    <SelectItem key={s} value={s}>Semester {s}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-
             <div className="space-y-2">
               <Label>Section</Label>
               <Select
@@ -200,51 +235,40 @@ export function Sections() {
                 </SelectTrigger>
                 <SelectContent>
                   {SECTIONS.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      Section {s}
-                    </SelectItem>
+                    <SelectItem key={s} value={s}>Section {s}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-
             <div className="space-y-2">
-              <Label>Assign Room</Label>
-              {availableRooms.length === 0 ? (
+              <Label>Assign Classroom</Label>
+              {availableClassrooms.length === 0 ? (
                 <div className="text-sm text-muted-foreground p-3 bg-muted rounded-lg">
-                  No available rooms. All rooms are assigned or no rooms added.
+                  No available classrooms. All classrooms are assigned or none added.
                 </div>
               ) : (
                 <Select
                   value={form.roomId}
-                  onValueChange={(v) => {
-                    setForm((f) => ({ ...f, roomId: v }));
-                    setError("");
-                  }}
+                  onValueChange={(v) => { setForm((f) => ({ ...f, roomId: v })); setError(""); }}
                 >
                   <SelectTrigger data-testid="select-room">
-                    <SelectValue placeholder="Select a room..." />
+                    <SelectValue placeholder="Select a classroom..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableRooms.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>
-                        {r.name} ({r.type})
-                      </SelectItem>
+                    {availableClassrooms.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               )}
             </div>
-
             {error && <p className="text-destructive text-sm">{error}</p>}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              Cancel
-            </Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button
               onClick={handleSave}
-              disabled={availableRooms.length === 0}
+              disabled={availableClassrooms.length === 0}
               data-testid="button-save-section"
             >
               Add Section
@@ -253,6 +277,53 @@ export function Sections() {
         </DialogContent>
       </Dialog>
 
+      {/* Assign Lab Room Dialog */}
+      <Dialog open={labDialogOpen} onOpenChange={setLabDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Assign Lab Room — Sem {labSection?.semester} Section {labSection?.section}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-muted-foreground">
+              The assigned lab room will be used for Core Lab subjects in this section.
+            </p>
+            {labRooms.length === 0 ? (
+              <div className="text-sm text-muted-foreground p-3 bg-muted rounded-lg">
+                No lab rooms available. Add a Lab type room first.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label>Lab Room</Label>
+                <Select value={labRoomId} onValueChange={setLabRoomId}>
+                  <SelectTrigger data-testid="select-lab-room">
+                    <SelectValue placeholder="Select lab room..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">— No lab room —</SelectItem>
+                    {labRooms.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLabDialogOpen(false)}>Cancel</Button>
+            <Button
+              onClick={handleSaveLabRoom}
+              disabled={labRooms.length === 0}
+              data-testid="button-save-lab-room"
+            >
+              Save Lab Room
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirm */}
       <AlertDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

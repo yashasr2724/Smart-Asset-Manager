@@ -1,0 +1,275 @@
+Create a complete full-stack web application called "Smart Timetable Generator" that EXACTLY matches the UI and behavior shown in the provided reference screens.
+
+TECH STACK:
+- Frontend: HTML, CSS, Vanilla JavaScript
+- Storage: LocalStorage (must fully work without backend)
+- Backend: Optional Node.js/Express (only if needed)
+
+--------------------------------------------------
+
+🔷 CORE REQUIREMENT
+The system must generate a conflict-free timetable using:
+- Subjects
+- Faculty
+- Rooms
+- Time slots
+- Sections
+
+The UI and flow MUST match the reference layout exactly (sidebar + cards + tables).
+
+--------------------------------------------------
+
+🔷 GLOBAL UI (IMPORTANT)
+
+- Left sidebar navigation (fixed)
+  - Dashboard
+  - Rooms
+  - Sections
+  - Subjects
+  - Faculty
+  - Time Slots
+  - Generate Timetable
+
+- Dashboard cards:
+  - Total Rooms
+  - Total Sections
+  - Total Subjects
+  - Total Faculty
+  - Time Slots
+
+- Clean card-based layout EXACTLY like reference
+
+--------------------------------------------------
+
+🔷 1. ROOM MANAGEMENT (MATCH UI)
+
+FEATURES:
+- Add Room
+- Edit Room
+- Delete Room
+
+FIELDS:
+- Room Name / Number
+- Room Type:
+  - Classroom
+  - Lab
+
+DISPLAY:
+- Table with:
+  - Name
+  - Type
+  - Actions (Edit + Delete icons)
+
+RULES:
+✔ New room appears instantly
+✔ Stored in LocalStorage
+
+--------------------------------------------------
+
+🔷 2. SECTION MANAGEMENT (STRICT LOGIC)
+
+FIELDS:
+- Semester Dropdown:
+  → 1,2,3,4,5,6,7,8
+- Section Dropdown:
+  → A, B, C, D
+- Room Dropdown
+
+ROOM DROPDOWN RULE:
+✔ Show ONLY unassigned rooms
+✔ Once a room is assigned → DO NOT show again
+✔ Prevent duplicate room assignment
+
+FEATURES:
+- Add Section
+- Delete Section
+
+DISPLAY:
+- Section list:
+  → Semester | Section | Assigned Room
+
+--------------------------------------------------
+
+🔷 3. SUBJECT MANAGEMENT (MATCH YOUR SCREEN EXACTLY)
+
+FIELDS:
+- Semester
+- Subject Code
+- Subject Name
+
+NEW FEATURE (IMPORTANT):
+- Subject Type Selection:
+  - Class
+  - Lab
+
+IF LAB SELECTED:
+→ Show extra dropdown:
+   - Core Lab
+   - IPCC Lab
+
+RULES:
+✔ Core Lab → MUST use Lab Room
+✔ IPCC Lab → Conduct in Classroom
+
+DURATION:
+✔ Class = 1 hour
+✔ Lab = 2 hours
+
+DISPLAY TABLE:
+- Semester | Code | Name | Type | Assigned Faculty | Actions
+
+FEATURE:
+✔ Assign Faculty button inside subject row
+
+--------------------------------------------------
+
+🔷 4. FACULTY MANAGEMENT (MATCH UI)
+
+FIELDS:
+- Faculty ID
+- Full Name
+
+FEATURES:
+- Add Faculty
+- Edit
+- Delete
+
+ASSIGN SUBJECT:
+- Button "Assign"
+- Popup:
+  - Select Semester
+  - Select Subject
+
+RULES:
+✔ One subject can have multiple faculty
+✔ Display assigned subjects as tags
+
+--------------------------------------------------
+
+🔷 5. TIME SLOT MANAGEMENT (MATCH UI)
+
+FIELDS:
+- Start Time
+- End Time
+- Slot Type:
+  - Class
+  - Break
+
+RULES:
+✔ Break slots MUST be excluded in timetable generation
+✔ Maintain sorted order
+
+DISPLAY:
+- Table with:
+  → Start | End | Type | Actions
+
+--------------------------------------------------
+
+🔷 6. GENERATE TIMETABLE PAGE (MATCH SCREEN)
+
+UI STRUCTURE:
+LEFT PANEL:
+- Semester dropdown
+- Section selection (multi-select)
+- Working Days:
+  → Mon–Fri
+  → Mon–Sat
+
+- Subject list:
+  For each subject:
+  ✔ Show subject name
+  ✔ Show assigned faculty
+  ✔ Input: Classes per week
+
+BUTTON:
+✔ Generate for selected sections
+
+RIGHT PANEL:
+- Display generated timetable
+
+--------------------------------------------------
+
+🔷 7. TIMETABLE GENERATION LOGIC (STRICT)
+
+GRID:
+- Rows → Days
+- Columns → Time slots (excluding break)
+
+RULES:
+✔ No faculty conflict
+✔ No room conflict
+✔ Labs occupy 2 continuous slots
+✔ Skip break slots
+✔ Use correct room type:
+   - Core Lab → Lab room
+   - IPCC Lab → Classroom
+✔ Even distribution across week
+✔ Each slot contains:
+   - Subject
+   - Faculty
+   - Room
+
+MULTI-SECTION:
+✔ Generate timetable per section
+
+--------------------------------------------------
+
+🔷 8. OUTPUT UI
+
+- Table format:
+  - Left: Days (Mon–Fri)
+  - Top: Time slots
+  - Cells:
+    Subject
+    Faculty
+    Room
+
+--------------------------------------------------
+
+🔷 9. DATA HANDLING
+
+Use LocalStorage keys:
+- rooms
+- sections
+- subjects
+- faculty
+- timeslots
+- timetable
+
+All dropdowns must dynamically load from storage.
+
+--------------------------------------------------
+
+🔷 10. PROJECT STRUCTURE
+
+/frontend
+  - index.html (dashboard)
+  - rooms.html
+  - sections.html
+  - subjects.html
+  - faculty.html
+  - timeslots.html
+  - timetable.html
+  - style.css
+  - app.js (or modular JS)
+
+/backend (optional)
+  - server.js
+
+--------------------------------------------------
+
+🔷 FINAL REQUIREMENTS
+
+✔ FULL working code (no partials)
+✔ UI must match reference design
+✔ All CRUD operations must work
+✔ Timetable must generate correctly
+✔ No conflicts allowed
+✔ Proper DOM updates (no page reload)
+
+--------------------------------------------------
+
+IMPORTANT:
+Do NOT skip features.
+Do NOT simplify logic.
+Everything must be production-level and connected.

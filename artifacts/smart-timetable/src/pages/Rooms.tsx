@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { storage, generateId, type Room } from "@/lib/storage";
+import { api } from "@/lib/api";
+import type { Room } from "@/lib/storage";
 import { Pencil, Trash2, Plus, DoorOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 
 export function Rooms() {
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editRoom, setEditRoom] = useState<Room | null>(null);
@@ -39,7 +41,7 @@ export function Rooms() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setRooms(storage.getRooms());
+    api.rooms.list().then(setRooms).finally(() => setLoading(false));
   }, []);
 
   const openAdd = () => {
@@ -56,39 +58,33 @@ export function Rooms() {
     setDialogOpen(true);
   };
 
-  const handleSave = () => {
-    if (!form.name.trim()) {
-      setError("Room name is required.");
-      return;
+  const handleSave = async () => {
+    if (!form.name.trim()) { setError("Room name is required."); return; }
+    try {
+      if (editRoom) {
+        const updated = await api.rooms.update(editRoom.id, { name: form.name.trim(), type: form.type });
+        setRooms((prev) => prev.map((r) => (r.id === editRoom.id ? updated : r)));
+      } else {
+        const newRoom = await api.rooms.create({ name: form.name.trim(), type: form.type });
+        setRooms((prev) => [...prev, newRoom]);
+      }
+      setDialogOpen(false);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to save room");
     }
-    const duplicate = rooms.find(
-      (r) => r.name.toLowerCase() === form.name.trim().toLowerCase() && r.id !== editRoom?.id
-    );
-    if (duplicate) {
-      setError("A room with this name already exists.");
-      return;
-    }
-
-    let updated: Room[];
-    if (editRoom) {
-      updated = rooms.map((r) =>
-        r.id === editRoom.id ? { ...r, name: form.name.trim(), type: form.type } : r
-      );
-    } else {
-      const newRoom: Room = { id: generateId(), name: form.name.trim(), type: form.type };
-      updated = [...rooms, newRoom];
-    }
-    storage.saveRooms(updated);
-    setRooms(updated);
-    setDialogOpen(false);
   };
 
-  const handleDelete = (id: string) => {
-    const updated = rooms.filter((r) => r.id !== id);
-    storage.saveRooms(updated);
-    setRooms(updated);
+  const handleDelete = async (id: string) => {
+    try {
+      await api.rooms.remove(id);
+      setRooms((prev) => prev.filter((r) => r.id !== id));
+    } catch {
+      setError("Cannot delete: room may be in use by a section");
+    }
     setDeleteId(null);
   };
+
+  if (loading) return <div className="p-8 text-muted-foreground text-sm">Loading...</div>;
 
   return (
     <div>
@@ -114,51 +110,26 @@ export function Rooms() {
           <table className="w-full text-sm" data-testid="table-rooms">
             <thead>
               <tr className="bg-muted/50 border-b border-border">
-                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Room Name
-                </th>
-                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Type
-                </th>
-                <th className="text-right px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-                  Actions
-                </th>
+                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">Room Name</th>
+                <th className="text-left px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">Type</th>
+                <th className="text-right px-5 py-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {rooms.map((room) => (
-                <tr
-                  key={room.id}
-                  className="hover:bg-muted/30 transition-colors"
-                  data-testid={`row-room-${room.id}`}
-                >
+                <tr key={room.id} className="hover:bg-muted/30 transition-colors" data-testid={`row-room-${room.id}`}>
                   <td className="px-5 py-3.5 font-medium text-foreground">{room.name}</td>
                   <td className="px-5 py-3.5">
-                    <Badge
-                      variant={room.type === "Lab" ? "default" : "secondary"}
-                      className="text-xs"
-                    >
+                    <Badge variant={room.type === "Lab" ? "default" : "secondary"} className="text-xs">
                       {room.type}
                     </Badge>
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(room)}
-                        className="h-8 w-8 p-0"
-                        data-testid={`button-edit-room-${room.id}`}
-                      >
+                      <Button size="sm" variant="ghost" onClick={() => openEdit(room)} className="h-8 w-8 p-0" data-testid={`button-edit-room-${room.id}`}>
                         <Pencil className="w-3.5 h-3.5" />
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setDeleteId(room.id)}
-                        className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        data-testid={`button-delete-room-${room.id}`}
-                      >
+                      <Button size="sm" variant="ghost" onClick={() => setDeleteId(room.id)} className="h-8 w-8 p-0 text-destructive hover:text-destructive" data-testid={`button-delete-room-${room.id}`}>
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
                     </div>
@@ -177,27 +148,18 @@ export function Rooms() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label htmlFor="room-name">Room Name / Number</Label>
+              <Label>Room Name / Number</Label>
               <Input
-                id="room-name"
                 placeholder="e.g. Room 101, CS Lab 1"
                 value={form.name}
-                onChange={(e) => {
-                  setForm((f) => ({ ...f, name: e.target.value }));
-                  setError("");
-                }}
+                onChange={(e) => { setForm((f) => ({ ...f, name: e.target.value })); setError(""); }}
                 data-testid="input-room-name"
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="room-type">Room Type</Label>
-              <Select
-                value={form.type}
-                onValueChange={(v) => setForm((f) => ({ ...f, type: v as Room["type"] }))}
-              >
-                <SelectTrigger data-testid="select-room-type">
-                  <SelectValue />
-                </SelectTrigger>
+              <Label>Room Type</Label>
+              <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v as Room["type"] }))}>
+                <SelectTrigger data-testid="select-room-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Classroom">Classroom</SelectItem>
                   <SelectItem value="Lab">Lab</SelectItem>
@@ -207,12 +169,8 @@ export function Rooms() {
             {error && <p className="text-destructive text-sm">{error}</p>}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave} data-testid="button-save-room">
-              {editRoom ? "Save Changes" : "Add Room"}
-            </Button>
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleSave} data-testid="button-save-room">{editRoom ? "Save Changes" : "Add Room"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -221,18 +179,11 @@ export function Rooms() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Room?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently delete the room. Any sections assigned to this room may be affected.
-            </AlertDialogDescription>
+            <AlertDialogDescription>This will permanently delete the room.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteId && handleDelete(deleteId)}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
+            <AlertDialogAction onClick={() => deleteId && handleDelete(deleteId)} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Delete</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

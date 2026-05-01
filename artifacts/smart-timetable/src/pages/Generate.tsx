@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
-import {
-  storage,
-  type Section,
-  type Subject,
-  type Faculty,
-  type TimeSlot,
-  type Room,
-  type TimetableEntry,
+import { api } from "@/lib/api";
+import type {
+  Section,
+  Subject,
+  Faculty,
+  TimeSlot,
+  Room,
+  TimetableEntry,
 } from "@/lib/storage";
 import { generateTimetable } from "@/lib/timetable-generator";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { CalendarDays, AlertCircle, RefreshCw } from "lucide-react";
+import { CalendarDays, AlertCircle, RefreshCw, Printer } from "lucide-react";
 
 const SEMESTERS = ["1", "2", "3", "4", "5", "6", "7", "8"];
 const DAYS_MON_FRI = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
@@ -59,17 +59,24 @@ export function Generate() {
   const [generatedTimetables, setGeneratedTimetables] = useState<TimetableEntry[]>([]);
   const [error, setError] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setSections(storage.getSections());
-    setSubjects(storage.getSubjects());
-    setFaculty(storage.getFaculty());
-    setRooms(storage.getRooms());
-    const slots = storage
-      .getTimeSlots()
-      .sort((a, b) => parseTime(a.startTime) - parseTime(b.startTime));
-    setAllSlots(slots);
-    setGeneratedTimetables(storage.getTimetables());
+    Promise.all([
+      api.sections.list(),
+      api.subjects.list(),
+      api.faculty.list(),
+      api.rooms.list(),
+      api.timeslots.list(),
+      api.timetables.list(),
+    ]).then(([secs, subj, fac, rm, slots, tt]) => {
+      setSections(secs);
+      setSubjects(subj);
+      setFaculty(fac);
+      setRooms(rm);
+      setAllSlots([...slots].sort((a, b) => parseTime(a.startTime) - parseTime(b.startTime)));
+      setGeneratedTimetables(tt);
+    });
   }, []);
 
   const semesterSections = sections.filter((s) => s.semester === selectedSemester);
@@ -82,24 +89,11 @@ export function Generate() {
     );
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setError("");
-    if (selectedSectionIds.length === 0) {
-      setError("Please select at least one section.");
-      return;
-    }
-    if (classSlots.length === 0) {
-      setError("No class time slots defined. Add time slots first.");
-      return;
-    }
-    if (semesterSubjects.length === 0) {
-      setError("No subjects for this semester.");
-      return;
-    }
-
-    setGenerating(true);
-    const days = workingDays === "Mon-Fri" ? DAYS_MON_FRI : DAYS_MON_SAT;
-    const selectedSections = sections.filter((s) => selectedSectionIds.includes(s.id));
+    if (selectedSectionIds.length === 0) { setError("Please select at least one section."); return; }
+    if (classSlots.length === 0) { setError("No class time slots defined."); return; }
+    if (semesterSubjects.length === 0) { setError("No subjects for this semester."); return; }
 
     const subjectConfigs = semesterSubjects
       .filter((subj) => (subjectCounts[subj.id] ?? 0) > 0)
@@ -111,82 +105,83 @@ export function Generate() {
 
     if (subjectConfigs.length === 0) {
       setError("Set at least 1 session per week for at least one subject.");
-      setGenerating(false);
       return;
     }
 
+    setGenerating(true);
     try {
+      const days = workingDays === "Mon-Fri" ? DAYS_MON_FRI : DAYS_MON_SAT;
+      const selectedSections = sections.filter((s) => selectedSectionIds.includes(s.id));
+
       const results = generateTimetable(
-        {
-          sections: selectedSections,
-          subjectConfigs,
-          workingDays: days,
-          allRooms: rooms,
-          allFaculty: faculty,
-        },
+        { sections: selectedSections, subjectConfigs, workingDays: days, allRooms: rooms, allFaculty: faculty },
         allSlots
       );
 
-      const existingTimetables = storage
-        .getTimetables()
-        .filter((t) => !selectedSectionIds.includes(t.sectionId));
+      const existingTimetables = generatedTimetables.filter(
+        (t) => !selectedSectionIds.includes(t.sectionId)
+      );
       const merged = [...existingTimetables, ...results];
-      storage.saveTimetables(merged);
+
+      setSaving(true);
+      await api.timetables.save(merged);
       setGeneratedTimetables(merged);
     } catch {
       setError("Timetable generation failed. Check your configuration.");
     } finally {
       setGenerating(false);
+      setSaving(false);
     }
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const selectedTimetables = generatedTimetables.filter((t) =>
     selectedSectionIds.includes(t.sectionId)
   );
-
-  const days = workingDays === "Mon-Fri" ? DAYS_MON_FRI : DAYS_MON_SAT;
+  const displayDays = workingDays === "Mon-Fri" ? DAYS_MON_FRI : DAYS_MON_SAT;
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-foreground">Generate Timetable</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Labs occupy 2 consecutive slots with 2 faculty. Core labs → lab rooms, IPCC labs → classrooms.
-        </p>
+      <div className="mb-6 flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Generate Timetable</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Labs occupy 2 consecutive slots. Core labs → lab rooms. IPCC labs → classrooms.
+          </p>
+        </div>
+        {selectedTimetables.length > 0 && (
+          <Button variant="outline" onClick={handlePrint} className="gap-2 no-print">
+            <Printer className="w-4 h-4" />
+            Print / Save PDF
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* ─── LEFT PANEL ─── */}
-        <div className="lg:col-span-1 space-y-0">
+        {/* LEFT PANEL */}
+        <div className="lg:col-span-1 no-print">
           <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-border">
               <h2 className="text-sm font-semibold text-foreground">Configuration</h2>
             </div>
 
             <div className="px-5 py-4 space-y-5 border-b border-border">
-              {/* Semester */}
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">Semester</Label>
                 <Select
                   value={selectedSemester}
-                  onValueChange={(v) => {
-                    setSelectedSemester(v);
-                    setSelectedSectionIds([]);
-                    setSubjectCounts({});
-                  }}
+                  onValueChange={(v) => { setSelectedSemester(v); setSelectedSectionIds([]); setSubjectCounts({}); }}
                 >
-                  <SelectTrigger data-testid="select-gen-semester">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SEMESTERS.map((s) => (
-                      <SelectItem key={s} value={s}>{s}</SelectItem>
-                    ))}
+                  <SelectTrigger data-testid="select-gen-semester"><SelectValue /></SelectTrigger>
+                  <SelectContent className="max-h-56 overflow-y-auto">
+                    {SEMESTERS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
 
-              {/* Sections toggle pills */}
               <div className="space-y-1.5">
                 {semesterSections.length === 0 ? (
                   <p className="text-xs text-muted-foreground p-2 bg-muted rounded-lg">
@@ -213,16 +208,10 @@ export function Generate() {
                 )}
               </div>
 
-              {/* Working Days */}
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">Working Days</Label>
-                <Select
-                  value={workingDays}
-                  onValueChange={(v) => setWorkingDays(v as typeof workingDays)}
-                >
-                  <SelectTrigger data-testid="select-days">
-                    <SelectValue />
-                  </SelectTrigger>
+                <Select value={workingDays} onValueChange={(v) => setWorkingDays(v as typeof workingDays)}>
+                  <SelectTrigger data-testid="select-days"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Mon-Fri">5 Days (Mon–Fri)</SelectItem>
                     <SelectItem value="Mon-Sat">6 Days (Mon–Sat)</SelectItem>
@@ -231,7 +220,6 @@ export function Generate() {
               </div>
             </div>
 
-            {/* Sessions per week */}
             {semesterSubjects.length > 0 && (
               <div className="px-5 py-4">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
@@ -239,24 +227,14 @@ export function Generate() {
                 </p>
                 <div className="space-y-3">
                   {semesterSubjects.map((subj) => {
-                    const assignedFac = faculty.filter((f) =>
-                      subj.facultyIds.includes(f.id)
-                    );
+                    const assignedFac = faculty.filter((f) => subj.facultyIds.includes(f.id));
                     const { label, color } = typeLabel(subj);
                     return (
-                      <div
-                        key={subj.id}
-                        className="flex items-start justify-between gap-3"
-                      >
+                      <div key={subj.id} className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-semibold text-foreground">
-                              {subj.code}
-                            </span>
-                            <Badge
-                              variant={color as "default" | "secondary" | "destructive" | "outline"}
-                              className="text-[10px] px-1.5 py-0 h-4"
-                            >
+                            <span className="text-xs font-semibold text-foreground">{subj.code}</span>
+                            <Badge variant={color as "default" | "secondary" | "destructive" | "outline"} className="text-[10px] px-1.5 py-0 h-4">
                               {label}
                             </Badge>
                           </div>
@@ -278,10 +256,7 @@ export function Generate() {
                           onChange={(e) =>
                             setSubjectCounts((prev) => ({
                               ...prev,
-                              [subj.id]: Math.max(
-                                0,
-                                Math.min(6, parseInt(e.target.value) || 0)
-                              ),
+                              [subj.id]: Math.max(0, Math.min(6, parseInt(e.target.value) || 0)),
                             }))
                           }
                           data-testid={`input-sessions-${subj.id}`}
@@ -304,10 +279,10 @@ export function Generate() {
               <Button
                 className="w-full gap-2"
                 onClick={handleGenerate}
-                disabled={generating}
+                disabled={generating || saving}
                 data-testid="button-generate"
               >
-                {generating ? (
+                {generating || saving ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
                 ) : (
                   <CalendarDays className="w-4 h-4" />
@@ -319,20 +294,18 @@ export function Generate() {
           </div>
         </div>
 
-        {/* ─── RIGHT PANEL ─── */}
+        {/* RIGHT PANEL */}
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
-            <div className="px-5 py-3 border-b border-border">
+            <div className="px-5 py-3 border-b border-border no-print">
               <h2 className="text-sm font-semibold text-foreground">Generated Timetables</h2>
             </div>
 
             {selectedTimetables.length === 0 ? (
-              <div className="p-16 text-center flex flex-col items-center gap-3">
+              <div className="p-16 text-center flex flex-col items-center gap-3 no-print">
                 <CalendarDays className="w-12 h-12 text-muted-foreground/20" />
                 <p className="text-muted-foreground font-medium">No timetable generated yet</p>
-                <p className="text-sm text-muted-foreground/70">
-                  Select a semester and click Generate.
-                </p>
+                <p className="text-sm text-muted-foreground/70">Select a semester and click Generate.</p>
               </div>
             ) : (
               <div className="divide-y divide-border">
@@ -342,7 +315,7 @@ export function Generate() {
                     timetable={timetable}
                     classSlots={classSlots}
                     allSlots={allSlots}
-                    days={days}
+                    days={displayDays}
                   />
                 ))}
               </div>
@@ -368,10 +341,10 @@ function TimetableView({
   const allDisplaySlots = [...allSlots].sort(
     (a, b) => parseTime(a.startTime) - parseTime(b.startTime)
   );
-  const breakSlots = allSlots.filter((s) => s.slotType === "Break");
+  const breakSlots = allSlots.filter((s) => s.slotType !== "Class");
 
   return (
-    <div>
+    <div className="print-section">
       <div className="px-5 py-3 bg-muted/20 border-b border-border">
         <h3 className="font-semibold text-sm text-foreground">
           Semester {timetable.semester} — Section {timetable.section}
@@ -394,14 +367,14 @@ function TimetableView({
                 <th
                   key={slot.id}
                   className={`px-2 py-2.5 font-semibold text-muted-foreground border-b border-border text-center min-w-[90px] ${
-                    slot.slotType === "Break"
+                    slot.slotType !== "Class"
                       ? "bg-orange-50/70 dark:bg-orange-900/10"
                       : ""
                   }`}
                 >
                   <div className="text-xs">{formatTime(slot.startTime)}</div>
                   <div className="font-normal text-muted-foreground/60 text-[10px]">
-                    {slot.slotType === "Break" ? "Break" : formatTime(slot.endTime)}
+                    {slot.slotType !== "Class" ? slot.slotType : formatTime(slot.endTime)}
                   </div>
                 </th>
               ))}
@@ -409,23 +382,18 @@ function TimetableView({
           </thead>
           <tbody>
             {days.map((day, dayIdx) => (
-              <tr
-                key={day}
-                className={dayIdx % 2 === 0 ? "bg-background" : "bg-muted/10"}
-              >
+              <tr key={day} className={dayIdx % 2 === 0 ? "bg-background" : "bg-muted/10"}>
                 <td className="px-3 py-2 font-semibold text-xs text-foreground border-r border-border sticky left-0 bg-inherit z-10">
                   {day.slice(0, 3)}
                 </td>
                 {allDisplaySlots.map((slot) => {
-                  if (slot.slotType === "Break") {
+                  if (slot.slotType !== "Class") {
                     return (
                       <td
                         key={slot.id}
                         className="px-2 py-2 text-center border-r border-border last:border-r-0 bg-orange-50/50 dark:bg-orange-900/10"
                       >
-                        <span className="text-orange-400 dark:text-orange-500 font-medium">
-                          —
-                        </span>
+                        <span className="text-orange-400 dark:text-orange-500 font-medium">—</span>
                       </td>
                     );
                   }
@@ -433,10 +401,7 @@ function TimetableView({
                   const cell = timetable.grid[day]?.[slot.id];
                   if (!cell) {
                     return (
-                      <td
-                        key={slot.id}
-                        className="px-2 py-2 border-r border-border last:border-r-0"
-                      />
+                      <td key={slot.id} className="px-2 py-2 border-r border-border last:border-r-0" />
                     );
                   }
 
@@ -445,43 +410,32 @@ function TimetableView({
                   const isLab = cell.isLab;
                   const slotIdx = allDisplaySlots.findIndex((s) => s.id === slot.id);
                   const nextSlot = allDisplaySlots[slotIdx + 1];
-                  const colspan =
-                    isLab && nextSlot && nextSlot.slotType === "Class" ? 2 : 1;
+                  const colspan = isLab && nextSlot && nextSlot.slotType === "Class" ? 2 : 1;
 
                   return (
                     <td
                       key={slot.id}
                       colSpan={colspan}
-                      className={`px-2 py-1.5 border-r border-border last:border-r-0 align-top ${
+                      className={`border-r border-border last:border-r-0 align-middle ${
                         isLab
                           ? "bg-blue-50 dark:bg-blue-950/20"
                           : "bg-emerald-50/60 dark:bg-emerald-950/10"
                       }`}
                       data-testid={`cell-${timetable.sectionId}-${day}-${slot.id}`}
                     >
-                      <div className="space-y-0.5">
-                        <p
-                          className={`font-bold leading-tight ${
-                            isLab
-                              ? "text-blue-700 dark:text-blue-400"
-                              : "text-emerald-700 dark:text-emerald-400"
-                          }`}
-                        >
+                      <div className="px-2 py-1.5 h-full flex flex-col justify-center gap-0.5">
+                        <p className={`font-bold leading-tight ${isLab ? "text-blue-700 dark:text-blue-400" : "text-emerald-700 dark:text-emerald-400"}`}>
                           {cell.subjectCode}
                         </p>
                         <p className="text-foreground/80 leading-tight text-[11px]">
-                          {cell.subjectName.length > 16
-                            ? cell.subjectName.slice(0, 14) + "…"
+                          {cell.subjectName.length > 18
+                            ? cell.subjectName.slice(0, 16) + "…"
                             : cell.subjectName}
                         </p>
-                        <p className="text-muted-foreground leading-tight text-[10px]">
-                          {cell.facultyName}
-                        </p>
-                        <p className="text-muted-foreground/70 leading-tight text-[10px]">
-                          {cell.roomName}
-                        </p>
+                        <p className="text-muted-foreground leading-tight text-[10px]">{cell.facultyName}</p>
+                        <p className="text-muted-foreground/70 leading-tight text-[10px]">{cell.roomName}</p>
                         {isLab && (
-                          <span className="inline-block text-[9px] px-1 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded">
+                          <span className="inline-block text-[9px] px-1 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded w-fit">
                             Lab
                           </span>
                         )}

@@ -10,6 +10,8 @@ export interface Section {
   section: string;
   roomId: string;
   labRoomId?: string;
+  roomName?: string;
+  labRoomName?: string;
 }
 
 export interface Subject {
@@ -19,7 +21,10 @@ export interface Subject {
   name: string;
   subjectType: "Class" | "Lab";
   labType?: "Core Lab" | "IPCC Lab";
+  sessionsPerWeek: number;
   facultyIds: string[];
+  /** Convenience alias for subjectType === "Lab" */
+  isLab: boolean;
 }
 
 export interface Faculty {
@@ -33,7 +38,7 @@ export interface TimeSlot {
   id: string;
   startTime: string;
   endTime: string;
-  slotType: "Class" | "Break";
+  slotType: "Class" | "Break" | "Lunch";
 }
 
 export interface TimetableCell {

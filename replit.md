@@ -21,20 +21,25 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 ### Smart Timetable Generator (`artifacts/smart-timetable`)
 - **Type**: React + Vite web app
 - **Preview path**: `/` (root)
-- **Storage**: LocalStorage only (no backend required)
+- **Backend**: PostgreSQL via Express API (`/api`)
+- **API client**: `src/lib/api.ts` — fetch wrapper for all CRUD operations
 - **Features**:
-  - Dashboard with stats overview
+  - Dashboard with live stats from DB
   - Room management (Classroom / Lab types)
-  - Section management (Semester + Section + Room assignment, prevents duplicate room assignment)
-  - Subject management (Class / Lab types, Core Lab / IPCC Lab, faculty assignment)
+  - Section management (Semester + custom section name + Room assignment + Lab room)
+  - Subject management (Class / Lab types, Core Lab / IPCC Lab, sessions/week, faculty assignment)
   - Faculty management (assign subjects, CRUD)
-  - Time slot management (Class / Break slots, sorted order)
-  - Conflict-free timetable generation (no faculty conflicts, no room conflicts, labs use 2 consecutive slots, break slots excluded)
-- **LocalStorage keys**: `rooms`, `sections`, `subjects`, `faculty`, `timeslots`, `timetable`
+  - Time slot management (Class / Break / Lunch slots)
+  - Conflict-free timetable generation saved to PostgreSQL
+  - Print / Save PDF button on Generate page
 
 ### API Server (`artifacts/api-server`)
 - **Type**: Express API server
 - **Preview path**: `/api`
+- **Routes**: `/api/rooms`, `/api/sections`, `/api/subjects`, `/api/faculty`, `/api/timeslots`, `/api/timetables`
+- **DB schema**: `lib/db/src/schema/` — rooms, sections, subjects, faculty, faculty_subjects (junction), timeslots, timetables
+- **Many-to-many**: faculty ↔ subjects via `faculty_subjects` junction table
+- **Subject fields**: `code` (UNIQUE), `subjectType` ("Class"|"Lab"), `labType`, `sessionsPerWeek`
 
 ## Key Commands
 

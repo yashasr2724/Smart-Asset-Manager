@@ -284,3 +284,21 @@
     inset: -1px;
   }
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  table {
+    font-size: 10px !important;
+    page-break-inside: avoid;
+  }
+  .print-section {
+    page-break-before: auto;
+    page-break-inside: avoid;
+  }
+}
